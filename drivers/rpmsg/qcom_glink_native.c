@@ -1740,6 +1740,7 @@ static void qcom_glink_rx_close_ack(struct qcom_glink *glink, unsigned int lcid)
 {
 	struct glink_channel *channel;
 	unsigned long flags;
+	bool remote_open;
 
 	/* To wakeup any blocking writers */
 	wake_up_all(&glink->tx_avail_notify);
@@ -1756,10 +1757,17 @@ static void qcom_glink_rx_close_ack(struct qcom_glink *glink, unsigned int lcid)
 
 	idr_remove(&glink->lcids, channel->lcid);
 	channel->lcid = 0;
+	remote_open = channel->rcid != 0;
 	spin_unlock_irqrestore(&glink->idr_lock, flags);
 
-	/* Decouple the potential rpdev from the channel */
-	qcom_glink_remove_rpmsg_device(glink, channel);
+	/*
+	 * The rpdev represents the remote's side of the channel. While the
+	 * remote still has the channel open, a local close (e.g. the last
+	 * close of an rpmsg_wwan_ctrl port) must not take the device away;
+	 * qcom_glink_rx_close() removes it once the remote closes as well.
+	 */
+	if (!remote_open)
+		qcom_glink_remove_rpmsg_device(glink, channel);
 
 	kref_put(&channel->refcount, qcom_glink_channel_release);
 }
